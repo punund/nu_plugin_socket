@@ -1,8 +1,8 @@
 use super::SocketPlugin;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{
-    engine::Closure, Category, Example, LabeledError, PipelineData,
-    ShellError, Signature, Spanned, SyntaxShape, Value,
+    engine::Closure, Category, Example, LabeledError, PipelineData, ShellError, Signature, Spanned,
+    SyntaxShape, Value,
 };
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -22,11 +22,22 @@ impl PluginCommand for Listen {
     }
     fn signature(&self) -> Signature {
         Signature::build(self.name())
-            .required("host", SyntaxShape::String, "The hostname or IP address to listen on.")
+            .required(
+                "host",
+                SyntaxShape::String,
+                "The hostname or IP address to listen on.",
+            )
             .required("port", SyntaxShape::Int, "The port to listen on.")
-            .required( "closure", SyntaxShape::Closure(Some(vec![SyntaxShape::Binary])), "The closure to run for each connection. It receives the request as binary.")
-                        .switch("single", "Terminate the server after handling a single connection.", Some('s'))
-
+            .required(
+                "closure",
+                SyntaxShape::Closure(Some(vec![SyntaxShape::Binary])),
+                "The closure to run for each connection. It receives the request as binary.",
+            )
+            .switch(
+                "single",
+                "Terminate the server after handling a single connection.",
+                Some('s'),
+            )
             .category(Category::Network)
     }
     fn examples(&self) -> Vec<Example<'_>> {
@@ -82,13 +93,8 @@ impl PluginCommand for Listen {
                     let head = head;
 
                     thread::spawn(move || {
-                        if let Err(e) = handle_connection(
-                            engine, stream, closure, head,
-                        ) {
-                            eprintln!(
-                                "Error in connection handler: {:?}",
-                                e
-                            );
+                        if let Err(e) = handle_connection(engine, stream, closure, head) {
+                            eprintln!("Error in connection handler: {:?}", e);
                         }
                     });
                     if is_single_shot {
@@ -122,17 +128,18 @@ fn handle_connection(
 ) -> Result<(), ShellError> {
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(|e| ShellError::GenericError {
-            error: "Failed to set read timeout".into(),
-            msg: e.to_string(),
-            span: Some(head),
-            help: None,
-            inner: vec![],
+        .map_err(|e| ShellError::IncorrectValue {
+            msg: format!("Failed to set read timeout: {e}"),
+            val_span: head,
+            call_span: head,
         })?;
     let mut request_bytes = vec![0; 4096];
-    let bytes_read = stream.read(&mut request_bytes).map_err(|e| ShellError::GenericError {
-        error: "Failed to read from socket".into(), msg: e.to_string(), span: Some(head),
-        help: Some("This can happen if the client disconnects or the read times out.".into()), inner: vec![]
+    let bytes_read = stream.read(&mut request_bytes).map_err(|e| ShellError::IncorrectValue {
+        msg: format!(
+            "Failed to read from socket: {e}. This can happen if the client disconnects or the read times out."
+        ),
+        val_span: head,
+        call_span: head,
     })?;
     request_bytes.truncate(bytes_read);
 
@@ -143,33 +150,28 @@ fn handle_connection(
         item: closure,
         span: head,
     };
-    let response_value = engine.eval_closure(
-        &spanned_closure,
-        positional_args,
-        pipeline_input,
-    )?;
+    let response_value = engine.eval_closure(&spanned_closure, positional_args, pipeline_input)?;
 
     let response_bytes = match response_value {
         Value::String { val, .. } => val.into_bytes(),
-        Value::Binary { val, .. } => val,
-        other => return Err(ShellError::GenericError {
-            error: "Unsupported closure output".into(),
-            msg: format!("Expected string or binary from closure, but got {}.", other.get_type()),
-            span: Some(head),
-            help: Some("The closure for `socket listen` must return a string or binary value.".into()),
-            inner: vec![],
-        })
+        Value::Binary { val, .. } => val.to_vec(),
+        other => {
+            return Err(ShellError::UnsupportedInput {
+                msg: "The closure for `socket listen` must return a string or binary value".into(),
+                input: format!("got {}", other.get_type()),
+                msg_span: head,
+                input_span: head,
+            })
+        }
     };
 
-    stream.write_all(&response_bytes).map_err(|e| {
-        ShellError::GenericError {
-            error: "Failed to write to socket".into(),
-            msg: e.to_string(),
-            span: Some(head),
-            help: None,
-            inner: vec![],
-        }
-    })?;
+    stream
+        .write_all(&response_bytes)
+        .map_err(|e| ShellError::IncorrectValue {
+            msg: format!("Failed to write to socket: {e}"),
+            val_span: head,
+            call_span: head,
+        })?;
 
     Ok(())
 }
