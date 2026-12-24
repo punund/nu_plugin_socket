@@ -7,9 +7,7 @@ mod listen;
 use crate::connect::Connect;
 use crate::listen::Listen;
 
-use nu_plugin::{
-    EngineInterface, EvaluatedCall, Plugin, PluginCommand,
-};
+use nu_plugin::{EngineInterface, EvaluatedCall, Plugin, PluginCommand};
 use nu_protocol::{Category, LabeledError, PipelineData, Signature};
 
 // The main struct that represents our plugin to Nushell.
@@ -64,9 +62,7 @@ impl PluginCommand for Socket {
         _input: PipelineData,
     ) -> Result<PipelineData, LabeledError> {
         Err(LabeledError::new("Subcommand required")
-            .with_help(
-                "You must run a subcommand like 'connect' or 'listen'",
-            )
+            .with_help("You must run a subcommand like 'connect' or 'listen'")
             .with_label("subcommand missing here", call.head))
     }
 }
@@ -74,8 +70,5 @@ impl PluginCommand for Socket {
 // The main entry point of the executable.
 // This starts the plugin and makes it available to Nushell.
 fn main() {
-    nu_plugin::serve_plugin(
-        &mut SocketPlugin {},
-        nu_plugin::MsgPackSerializer {},
-    );
+    nu_plugin::serve_plugin(&mut SocketPlugin {}, nu_plugin::MsgPackSerializer {});
 }

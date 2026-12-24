@@ -1,9 +1,8 @@
 use super::SocketPlugin;
 use nu_plugin::{EngineInterface, EvaluatedCall, PluginCommand};
 use nu_protocol::{
-    ByteStream, ByteStreamSource, ByteStreamType, Category, DataSource,
-    Example, LabeledError, PipelineData, PipelineMetadata, Record,
-    Signature, SyntaxShape, Value,
+    ByteStream, ByteStreamSource, ByteStreamType, Category, DataSource, Example, LabeledError,
+    PipelineData, PipelineMetadata, Record, Signature, SyntaxShape, Value,
 };
 use std::io::Write;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket};
@@ -49,7 +48,8 @@ impl PluginCommand for Connect {
             },
             Example {
                 example: r#""il\r\n" | socket connect whois.iana.org 43"#,
-                description: "This command queries a WHOIS server for information about the `.il` domain.",
+                description:
+                    "This command queries a WHOIS server for information about the `.il` domain.",
                 result: None,
             },
         ]
@@ -67,24 +67,19 @@ impl PluginCommand for Connect {
         let port_val: i64 = call.req(1)?;
         let port: u16 = port_val.try_into().map_err(|e| {
             LabeledError::new("Invalid port number")
-                .with_help(format!(
-                    "Port must be between 0 and 65535. Error: {}",
-                    e
-                ))
+                .with_help(format!("Port must be between 0 and 65535. Error: {}", e))
                 .with_label("here", call.positional[1].span())
         })?;
 
         let use_udp = call.has_flag("udp")?;
 
         let timeout_val: Option<i64> = call.get_flag("timeout")?;
-        let timeout = Duration::from_nanos(
-            timeout_val.unwrap_or(10_000_000_000) as u64,
-        );
+        let timeout = Duration::from_nanos(timeout_val.unwrap_or(10_000_000_000) as u64);
 
         let input_val = input.into_value(head)?;
         let input_bytes = match &input_val {
             Value::String { val, .. } => val.as_bytes().to_vec(),
-            Value::Binary { val, .. } => val.clone(),
+            Value::Binary { val, .. } => val.to_vec(),
             Value::Nothing { .. } => vec![],
             other => {
                 return Err(LabeledError::new("Unsupported input type")
@@ -102,18 +97,12 @@ impl PluginCommand for Connect {
             .map_err(|e| {
                 LabeledError::new("Failed to resolve host")
                     .with_help(e.to_string())
-                    .with_label(
-                        "for this host",
-                        call.positional[0].span(),
-                    )
+                    .with_label("for this host", call.positional[0].span())
             })?
             .next()
             .ok_or_else(|| {
                 LabeledError::new("No IP addresses found for host")
-                    .with_label(
-                        "for this host",
-                        call.positional[0].span(),
-                    )
+                    .with_label("for this host", call.positional[0].span())
             })?;
 
         if use_udp {
@@ -139,29 +128,22 @@ impl PluginCommand for Connect {
             let mut buffer = vec![0u8; 65535];
 
             // 2. Use `recv_from` to get the reply from ANY source IP.
-            let (bytes_read, _source_addr) =
-                socket.recv_from(&mut buffer).map_err(|e| {
-                    LabeledError::new(
-                        "Failed to receive UDP packet (timed out?)",
-                    )
+            let (bytes_read, _source_addr) = socket.recv_from(&mut buffer).map_err(|e| {
+                LabeledError::new("Failed to receive UDP packet (timed out?)")
                     .with_help(e.to_string())
                     .with_label("here", head)
-                })?;
+            })?;
 
             buffer.truncate(bytes_read);
 
             Ok(PipelineData::Value(Value::binary(buffer, head), None))
         } else {
             // --- TCP LOGIC (unchanged) ---
-            let mut stream =
-                TcpStream::connect_timeout(&socket_addr, timeout)
-                    .map_err(|e| {
-                        LabeledError::new(
-                            "Connection timed out or failed",
-                        )
-                        .with_help(e.to_string())
-                        .with_label("here", head)
-                    })?;
+            let mut stream = TcpStream::connect_timeout(&socket_addr, timeout).map_err(|e| {
+                LabeledError::new("Connection timed out or failed")
+                    .with_help(e.to_string())
+                    .with_label("here", head)
+            })?;
             stream.set_read_timeout(Some(timeout)).map_err(|e| {
                 LabeledError::new("Failed to set read timeout")
                     .with_help(e.to_string())
@@ -176,17 +158,14 @@ impl PluginCommand for Connect {
 
             let source = ByteStreamSource::Read(Box::new(stream));
             let signals = engine.signals().clone();
-            let byte_stream = ByteStream::new(
-                source,
-                head,
-                signals,
-                ByteStreamType::Unknown,
-            );
+            let byte_stream = ByteStream::new(source, head, signals, ByteStreamType::Unknown);
 
             let metadata = Some(PipelineMetadata {
                 data_source: DataSource::None,
+                path_columns: vec![],
                 content_type: None,
                 custom: Record::new(),
+                path_metadata_cache: Default::default(),
             });
 
             Ok(PipelineData::ByteStream(byte_stream, metadata))
